@@ -1,0 +1,14 @@
+name = "cek-zona-gosend"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+
+[vars]
+PANGGILAN = "Bos Rifki"
+PAKAI_AI = "false"
+# KUNCI dan ANTHROPIC_API_KEY jangan ditulis di sini. Simpan sebagai secret:
+#   npx wrangler secret put KUNCI
+
+[[d1_databases]]
+binding = "DB"                       # nama ini dipakai di worker.js, jangan diubah
+database_name = "cek-zona-db"
+database_id = "GANTI_DENGAN_DATABASE_ID"   # keluar dari: npx wrangler d1 create cek-zona-db

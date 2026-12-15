@@ -1,0 +1,18 @@
+{
+  "catatan": "Koordinat di bawah hanya PERKIRAAN pusat tiap area. Koreksi dengan menahan lama titik di Google Maps lalu salin angka lat,lng. hari: 1=Senin ... 7=Minggu. Jam pakai angka 24 jam (17.5 = 17:30). skor 1-5.",
+  "bobot_jarak": 0.5,
+  "faktor_jalan": 1.3,
+  "zona": [
+    { "nama": "Semarang Timur - Mlatibaru", "lat": -6.994, "lng": 110.447, "catatan": "Dari order 14 Des (Jl. Ngembun)" },
+    { "nama": "Pedurungan - Tlogosari", "lat": -7.001, "lng": 110.474, "catatan": "Dari order 14 Des (Jl. Tlogo Mukti Barat, Jl. Fatmawati - klinik)" },
+    { "nama": "Semarang Barat - Karangayu", "lat": -6.979, "lng": 110.395, "catatan": "Dari order 14 Des (Jl. Damarwulan I)" },
+    { "nama": "Mranggen - Kalitengah", "lat": -7.048, "lng": 110.478, "catatan": "Dari order 14 Des (Jl. Kalitengah)" }
+  ],
+  "jadwal": [
+    { "zona": "Semarang Timur - Mlatibaru", "hari": [1, 2, 3, 4, 5], "mulai": 9.5, "selesai": 11, "skor": 3, "catatan": "Dugaan awal: 1 order 14 Des pukul 09:55" },
+    { "zona": "Pedurungan - Tlogosari", "hari": [1, 2, 3, 4, 5], "mulai": 11, "selesai": 12.5, "skor": 3, "catatan": "Dugaan awal: 1 order 14 Des pukul 11:21" },
+    { "zona": "Semarang Barat - Karangayu", "hari": [1, 2, 3, 4, 5], "mulai": 12, "selesai": 13.5, "skor": 3, "catatan": "Dugaan awal: 1 order 14 Des pukul 12:20" },
+    { "zona": "Mranggen - Kalitengah", "hari": [1, 2, 3, 4, 5], "mulai": 13, "selesai": 14.5, "skor": 3, "catatan": "Dugaan awal: 1 order 14 Des pukul 13:17" },
+    { "zona": "Pedurungan - Tlogosari", "hari": [1, 2, 3, 4, 5], "mulai": 15.5, "selesai": 17, "skor": 3, "catatan": "Dugaan awal: 1 order 14 Des pukul 16:03" }
+  ]
+}

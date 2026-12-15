@@ -1,0 +1,17 @@
+{
+  "name": "cek-zona-gosend",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:schema:local": "wrangler d1 execute cek-zona-db --local --file=schema.sql",
+    "db:seed:local": "wrangler d1 execute cek-zona-db --local --file=seed.sql",
+    "db:schema:remote": "wrangler d1 execute cek-zona-db --remote --file=schema.sql",
+    "db:seed:remote": "wrangler d1 execute cek-zona-db --remote --file=seed.sql"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}
