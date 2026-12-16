@@ -11,4 +11,4 @@ PAKAI_AI = "false"
 [[d1_databases]]
 binding = "DB"                       # nama ini dipakai di worker.js, jangan diubah
 database_name = "cek-zona-db"
-database_id = "GANTI_DENGAN_DATABASE_ID"   # keluar dari: npx wrangler d1 create cek-zona-db
+database_id = "87215236-3977-43ab-a760-a5e7f86ca9e7"  # keluar dari: npx wrangler d1 create cek-zona-db
