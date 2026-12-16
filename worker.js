@@ -8,6 +8,9 @@
  * GET  /orders           daftar order terbaru dalam JSON (?limit=10)
  * POST /catat            catat order (JSON atau form), lihat README
  * POST /batal            batalkan (hapus) order yang terakhir dicatat
+ * POST /tanya            perintah suara tanpa AI: kirim kalimat hasil pengenalan suara sebagai isi (body) teks biasa,
+ *                        atau GET /tanya?q=... untuk uji. Mengenali: cek zona, rekap, catat order, batal.
+ *                        Boleh menambahkan ?lat=&lng= (untuk jarak). Selalu dijawab dengan status 200 berupa kalimat.
  *
  * Data zona dan jadwal: zones.json (di repo). Data order: tabel `orders` di D1 (binding `DB`).
  */
@@ -38,6 +41,7 @@ export default {
       if (path === '/orders' && m === 'GET') return await daftarOrder(p, env);
       if (path === '/catat' && m === 'POST') return await catat(request, env);
       if (path === '/batal' && m === 'POST') return await batal(env);
+      if (path === '/tanya' && (m === 'GET' || m === 'POST')) return await tanya(request, env, p);
       if (path === '/catat' || path === '/batal') return teks('Endpoint ini memakai metode POST ya.', 405);
       return teks('Alamat tidak ditemukan.', 404);
     } catch (err) {
@@ -76,6 +80,8 @@ function pilih(arr) {
 }
 
 const rp = (x) => Number(x).toLocaleString('id-ID');
+// Untuk dibacakan: "Pedurungan - Tlogosari" -> "Pedurungan, Tlogosari" (supaya tidak terbaca "strip").
+const lisan = (s) => String(s).replace(/\s+-\s+/g, ', ');
 const panggilan = (env) => env.PANGGILAN || 'Bos Rifki';
 
 function waktuJakarta(p, now = new Date()) {
@@ -177,7 +183,7 @@ async function cekZona(p, env) {
     hari: HARI[hariIdx],
     jam: jamTeks,
     zona: kandidat.slice(0, 3).map((k) => ({
-      nama: k.nama,
+      nama: lisan(k.nama),
       jarak_km: k.km === null ? null : Math.round(k.km * 10) / 10,
       skor: k.skor,
     })),
@@ -296,6 +302,14 @@ async function catat(request, env) {
     return teks(`Maaf ${P}, datanya tidak terbaca. Kirim dalam bentuk JSON ya.`, 400);
   }
   if (!b || typeof b !== 'object') return teks(`Maaf ${P}, datanya kosong.`, 400);
+  return await simpanOrder(b, env);
+}
+
+// Dipakai oleh /catat (data terstruktur) dan /tanya (hasil pengenalan suara).
+async function simpanOrder(b, env) {
+  const gagalDB = butuhDB(env);
+  if (gagalDB) return gagalDB;
+  const P = panggilan(env);
 
   // zona
   const z = cocokZona(b.zona);
@@ -371,7 +385,7 @@ async function catat(request, env) {
 
   const kalimat = [
     pilih([`Siap, ${P}, sudah saya catat ya.`, `Beres, ${P}! Order barusan sudah masuk catatan.`, `Oke ${P}, tercatat dengan rapi.`]),
-    `Dari ${z.nama}, ${kmTeks} kilometer, ongkos ${rp(ongkos)} rupiah, sekitar ${rp(perKm)} rupiah per kilometer.`,
+    `Dari ${lisan(z.nama)}, ${kmTeks} kilometer, ongkos ${rp(ongkos)} rupiah, sekitar ${rp(perKm)} rupiah per kilometer.`,
     jeda === null ? '' : `Jeda dari order sebelumnya ${jeda} menit.`,
     `Hari ini sudah ${hari.n} order, total ${rp(hari.total)} rupiah.`,
     pilih([`Semangat terus ya, ${P}.`, `Jangan lupa minum dulu ya, ${P}.`, `Hati-hati di jalan ya, ${P}.`]),
@@ -389,7 +403,7 @@ async function batal(env) {
   if (!last) return teks(`Belum ada order yang bisa dibatalkan, ${P}.`, 404);
   await env.DB.prepare('DELETE FROM orders WHERE id = ?').bind(last.id).run();
   return teks(
-    `Siap, ${P}. Order terakhir dari ${last.zona} pukul ${last.mulai} dengan ongkos ${rp(last.ongkos)} rupiah sudah saya batalkan.`
+    `Siap, ${P}. Order terakhir dari ${lisan(last.zona)} pukul ${last.mulai} dengan ongkos ${rp(last.ongkos)} rupiah sudah saya batalkan.`
   );
 }
 
@@ -402,6 +416,191 @@ async function daftarOrder(p, env) {
       'FROM orders ORDER BY tanggal DESC, mulai DESC LIMIT ?'
   ).bind(limit).all();
   return json({ jumlah: results.length, orders: results });
+}
+
+// ---------- Perintah suara (/tanya), tanpa AI ----------
+const ANGKA = { nol: 0, satu: 1, dua: 2, tiga: 3, empat: 4, lima: 5, enam: 6, tujuh: 7, delapan: 8, sembilan: 9 };
+const KATA_ANGKA = new Set([
+  ...Object.keys(ANGKA), 'sepuluh', 'sebelas', 'belas', 'puluh', 'seratus', 'ratus', 'seribu', 'ribu', 'juta',
+]);
+
+const bersihKata = (t) => t.replace(/[.,]+$/, '');
+const adaAngka = (w) => Object.prototype.hasOwnProperty.call(ANGKA, w);
+
+// Mengubah deret kata bilangan Indonesia jadi angka, mis. ["dua","puluh","delapan","ribu","dua","ratus"] -> 28200.
+function hitungKata(tokens) {
+  let total = 0, cur = 0, pend = null;
+  const flush = () => { if (pend !== null) { cur += pend; pend = null; } };
+  for (const t of tokens) {
+    if (adaAngka(t)) { flush(); pend = ANGKA[t]; }
+    else if (t === 'sepuluh') { flush(); cur += 10; }
+    else if (t === 'sebelas') { flush(); cur += 11; }
+    else if (t === 'belas') { cur += (pend ?? 0) + 10; pend = null; }
+    else if (t === 'puluh') { cur += (pend ?? 1) * 10; pend = null; }
+    else if (t === 'seratus') { flush(); cur += 100; }
+    else if (t === 'ratus') { cur += (pend ?? 1) * 100; pend = null; }
+    else if (t === 'seribu') { flush(); total += 1000; }
+    else if (t === 'ribu') { flush(); total += (cur > 0 ? cur : 1) * 1000; cur = 0; }
+    else if (t === 'juta') { flush(); total += (cur > 0 ? cur : 1) * 1000000; cur = 0; }
+  }
+  flush();
+  return total + cur;
+}
+
+// "lima koma tujuh kilo sebelas ribu" -> "5,7 kilo 11000"
+// Pengali tanpa angka di depannya ("11 ribu") dibiarkan. Kalau sebuah deret bilangan diikuti kata satuan
+// (menit/jam/km/kilo), bagian sesudah "ribu" dianggap angka tersendiri: "sebelas ribu lima belas menit" -> 11000 15 menit.
+const PENGALI = new Set(['ribu', 'juta', 'ratus', 'puluh', 'belas']);
+const BATAS_SATUAN = new Map([['menit', 600], ['mnt', 600], ['jam', 12], ['km', 200], ['kilo', 200], ['kilometer', 200]]);
+
+function kataKeAngka(teksAsli) {
+  const tokens = teksAsli.split(/\s+/).filter(Boolean);
+  const out = [];
+  let i = 0;
+  while (i < tokens.length) {
+    if (!KATA_ANGKA.has(bersihKata(tokens[i]))) { out.push(tokens[i]); i++; continue; }
+    const run = [];
+    while (i < tokens.length && KATA_ANGKA.has(bersihKata(tokens[i]))) { run.push(bersihKata(tokens[i])); i++; }
+    while (run.length && PENGALI.has(run[0])) out.push(run.shift());
+    if (!run.length) continue;
+
+    let desimal = '';
+    if (i + 1 < tokens.length && bersihKata(tokens[i]) === 'koma' && adaAngka(bersihKata(tokens[i + 1]))) {
+      let j = i + 1;
+      while (j < tokens.length && adaAngka(bersihKata(tokens[j]))) { desimal += ANGKA[bersihKata(tokens[j])]; j++; }
+      i = j;
+    }
+
+    const batas = BATAS_SATUAN.get(bersihKata(tokens[i] || ''));
+    if (batas !== undefined) {
+      let idx = -1;
+      run.forEach((w, k) => { if (w === 'ribu' || w === 'juta' || w === 'seribu') idx = k; });
+      if (idx >= 0 && idx < run.length - 1) {
+        const nb = hitungKata(run.slice(idx + 1));
+        if (nb > 0 && nb <= batas) {
+          out.push(String(hitungKata(run.slice(0, idx + 1))));
+          out.push(String(nb) + (desimal ? ',' + desimal : ''));
+          continue;
+        }
+      }
+    }
+    out.push(String(hitungKata(run)) + (desimal ? ',' + desimal : ''));
+  }
+  return out.join(' ');
+}
+
+const keAngka = (s) => parseFloat(String(s).replace(',', '.'));
+
+function parseKm(t) {
+  const m = t.match(/(\d+(?:[.,]\d+)?)\s*(?:km|kilometer|kilo)\b/);
+  return m ? keAngka(m[1]) : null;
+}
+
+function parseDurasi(t) {
+  const m = t.match(/(\d+)\s*(?:menit|mnt)\b/);
+  if (m) return parseInt(m[1], 10);
+  if (/setengah jam/.test(t)) return 30;
+  const j = t.match(/(\d+(?:[.,]\d+)?)\s*jam\b/);
+  return j ? Math.round(keAngka(j[1]) * 60) : null;
+}
+
+function parseOngkos(t) {
+  let m = t.match(/\brp\.?\s*(\d[\d.,]*)/);
+  if (m) { const v = parseInt(m[1].replace(/[.,]/g, ''), 10); if (v > 0) return v; }
+  m = t.match(/(\d+(?:[.,]\d+)?)\s*(?:ribu|rb)\b/);
+  if (m) return Math.round(keAngka(m[1]) * 1000);
+  m = t.match(/\b(\d{1,3}(?:\.\d{3})+)\b/);
+  if (m) return parseInt(m[1].replace(/\./g, ''), 10);
+  m = t.match(/\b(\d{4,7})\b/);
+  return m ? parseInt(m[1], 10) : null;
+}
+
+function parseBayar(t) {
+  if (/gopay/.test(t) && /(tunai|cash)/.test(t)) return 'GoPay + Tunai';
+  if (/gopay/.test(t)) return 'GoPay';
+  if (/(tunai|cash)/.test(t)) return 'Tunai';
+  return null;
+}
+
+// Mencocokkan zona dari kata khas tiap nama zona (kata yang hanya ada di satu zona).
+function cariZonaDariTeks(t) {
+  const pecah = (nama) => nama.toLowerCase().split(/[\s-]+/).filter((w) => w.length >= 4);
+  const hitung = {};
+  data.zona.forEach((z) => pecah(z.nama).forEach((w) => { hitung[w] = (hitung[w] || 0) + 1; }));
+  let terbaik = null, skorTerbaik = 0, seri = false;
+  for (const z of data.zona) {
+    let s = 0;
+    for (const w of pecah(z.nama)) if (hitung[w] === 1 && t.includes(w)) s += w.length >= 7 ? 2 : 1;
+    if (s > skorTerbaik) { terbaik = z.nama; skorTerbaik = s; seri = false; }
+    else if (s > 0 && s === skorTerbaik) seri = true;
+  }
+  if (!terbaik || seri) return { error: true };
+  return { nama: terbaik };
+}
+
+async function tanya(request, env, p) {
+  const P = panggilan(env);
+  let mentah = '';
+  if (request.method === 'POST') {
+    const raw = await request.text();
+    const ct = request.headers.get('content-type') || '';
+    if (ct.includes('json')) {
+      try { const j = JSON.parse(raw); mentah = String(j.q ?? j.teks ?? j.text ?? ''); } catch { mentah = ''; }
+    } else if (/^\s*(q|teks|text)=/.test(raw)) {
+      const f = new URLSearchParams(raw);
+      mentah = f.get('q') || f.get('teks') || f.get('text') || '';
+    } else {
+      mentah = raw;
+    }
+  } else {
+    mentah = p.get('q') || '';
+  }
+  mentah = mentah.slice(0, 500).trim();
+  if (!mentah) return teks(`Maaf ${P}, saya belum dengar apa-apa. Coba ulangi ya.`);
+
+  const t = kataKeAngka(mentah.toLowerCase().replace(/[^a-z0-9.,\s-]/g, ' '));
+
+  let res;
+  if (/\b(batal|batalkan|salah catat)\b/.test(t) || /\bhapus order\b/.test(t)) {
+    res = await batal(env);
+  } else if (/\bcatat\b/.test(t) || (/\b(simpan|tambah|tambahkan)\b/.test(t) && /\border\b/.test(t))) {
+    res = await tanyaCatat(t, env);
+  } else if (/\b(rekap|laporan|pendapatan|penghasilan|total|hasil)\b/.test(t)) {
+    res = await tanyaRekap(t, env);
+  } else if (/\b(zona|ramai|spot|mana|cek|cari|arah)\b/.test(t)) {
+    res = await cekZona(p, env);
+  } else {
+    res = teks(`Maaf ${P}, saya belum paham. Coba bilang: cek zona, rekap hari ini, catat order, atau batal.`);
+  }
+  // Selalu 200 supaya isi jawabannya bisa langsung dibacakan, apa pun hasilnya.
+  return teks(await res.text());
+}
+
+async function tanyaRekap(t, env) {
+  const q = new URLSearchParams();
+  if (/\b(minggu|seminggu|7 hari)\b/.test(t)) q.set('periode', '7hari');
+  else if (!/\b(semua|seluruh|awal|sejak)\b/.test(t)) q.set('periode', 'hariini');
+  return await rekap(q, env);
+}
+
+async function tanyaCatat(t, env) {
+  const P = panggilan(env);
+  const z = cariZonaDariTeks(t);
+  const km = parseKm(t);
+  const ongkos = parseOngkos(t);
+  const durasi = parseDurasi(t);
+  const kurang = [];
+  if (z.error) kurang.push('zona jemput');
+  if (!km) kurang.push('jarak dalam kilometer');
+  if (ongkos === null) kurang.push('ongkos');
+  if (durasi === null) kurang.push('lama perjalanan dalam menit');
+  if (kurang.length) {
+    return teks(
+      `Maaf ${P}, catatannya belum lengkap. Yang belum terdengar: ${kurang.join(', ')}. ` +
+        'Coba ulangi dengan urutan: catat order, nama zona, jarak, ongkos, lalu lama menitnya.'
+    );
+  }
+  return await simpanOrder({ zona: z.nama, km, ongkos, durasi, bayar: parseBayar(t), catatan: 'via suara' }, env);
 }
 
 // ---------- Rekap ----------
@@ -464,6 +663,6 @@ async function rekap(p, env) {
       `rata-rata ${rp(r.rp_per_km)} rupiah per kilometer. ` +
       `Waktu mengantar ${r.menit_mengantar} menit, sedangkan jeda antar order ${r.menit_jeda} menit, ` +
       `jadi porsi mengantarnya sekitar ${r.porsi_mengantar} persen. ` +
-      `Zona yang paling sering jadi tempat jemput adalah ${zonaTop[0]}, ${zonaTop[1]} order.`
+      `Zona yang paling sering jadi tempat jemput adalah ${lisan(zonaTop[0])}, ${zonaTop[1]} order.`
   );
 }
