@@ -1,4 +1,4 @@
-name = "cek-zona-gosend"
+name = "voice-command-ojek-online-gosend"
 main = "worker.js"
 compatibility_date = "2025-01-01"
 
