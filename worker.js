@@ -23,6 +23,8 @@ const GAYA_DEFAULT =
   'sesekali memberi perhatian kecil seperti mengingatkan hati-hati di jalan atau minum dulu. ' +
   'Tetap sopan dan tidak berlebihan.';
 
+import { HALAMAN_BICARA } from './bicara.js';
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -36,6 +38,7 @@ export default {
     const path = url.pathname.replace(/\/+$/, '') || '/';
     const m = request.method;
     try {
+      if (path === '/bicara' && m === 'GET') return new Response(HALAMAN_BICARA, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
       if (path === '/' && m === 'GET') return await cekZona(p, env);
       if (path === '/rekap' && m === 'GET') return await rekap(p, env);
       if (path === '/orders' && m === 'GET') return await daftarOrder(p, env);
