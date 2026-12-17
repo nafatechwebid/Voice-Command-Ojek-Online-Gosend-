@@ -3,16 +3,135 @@
   "bobot_jarak": 0.5,
   "faktor_jalan": 1.3,
   "zona": [
-    { "nama": "Semarang Timur - Mlatibaru", "lat": -6.994, "lng": 110.447, "catatan": "Dari order 14 Des (Jl. Ngembun)" },
-    { "nama": "Pedurungan - Tlogosari", "lat": -7.001, "lng": 110.474, "catatan": "Dari order 14 Des (Jl. Tlogo Mukti Barat, Jl. Fatmawati - klinik)" },
-    { "nama": "Semarang Barat - Karangayu", "lat": -6.979, "lng": 110.395, "catatan": "Dari order 14 Des (Jl. Damarwulan I)" },
-    { "nama": "Mranggen - Kalitengah", "lat": -7.048, "lng": 110.478, "catatan": "Dari order 14 Des (Jl. Kalitengah)" }
+    {
+      "nama": "Semarang Timur - Mlatibaru",
+      "lat": -6.994,
+      "lng": 110.447,
+      "catatan": "Dari order 14 Des (Jl. Ngembun)"
+    },
+    {
+      "nama": "Pedurungan - Tlogosari",
+      "lat": -7.001,
+      "lng": 110.474,
+      "catatan": "Dari order 14 Des (Jl. Tlogo Mukti Barat, Jl. Fatmawati - klinik)"
+    },
+    {
+      "nama": "Semarang Barat - Karangayu",
+      "lat": -6.979,
+      "lng": 110.395,
+      "catatan": "Dari order 14 Des (Jl. Damarwulan I)"
+    },
+    {
+      "nama": "Mranggen - Kalitengah",
+      "lat": -7.048,
+      "lng": 110.478,
+      "catatan": "Dari order 14 Des (Jl. Kalitengah)"
+    },
+    {
+      "nama": "Semarang Tengah - Gajah Mada",
+      "lat": -6.98,
+      "lng": 110.423,
+      "catatan": "Dari order 15 Des (Jl. Gajah Mada, Kembangsari) dan 17 Des (Jl. Petolongan, Purwodinatan). Koordinat PERKIRAAN, koreksi lewat Google Maps"
+    }
   ],
   "jadwal": [
-    { "zona": "Semarang Timur - Mlatibaru", "hari": [1, 2, 3, 4, 5], "mulai": 9.5, "selesai": 11, "skor": 3, "catatan": "Dugaan awal: 1 order 14 Des pukul 09:55" },
-    { "zona": "Pedurungan - Tlogosari", "hari": [1, 2, 3, 4, 5], "mulai": 11, "selesai": 12.5, "skor": 3, "catatan": "Dugaan awal: 1 order 14 Des pukul 11:21" },
-    { "zona": "Semarang Barat - Karangayu", "hari": [1, 2, 3, 4, 5], "mulai": 12, "selesai": 13.5, "skor": 3, "catatan": "Dugaan awal: 1 order 14 Des pukul 12:20" },
-    { "zona": "Mranggen - Kalitengah", "hari": [1, 2, 3, 4, 5], "mulai": 13, "selesai": 14.5, "skor": 3, "catatan": "Dugaan awal: 1 order 14 Des pukul 13:17" },
-    { "zona": "Pedurungan - Tlogosari", "hari": [1, 2, 3, 4, 5], "mulai": 15.5, "selesai": 17, "skor": 3, "catatan": "Dugaan awal: 1 order 14 Des pukul 16:03" }
+    {
+      "zona": "Semarang Timur - Mlatibaru",
+      "hari": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "mulai": 9.5,
+      "selesai": 11,
+      "skor": 4,
+      "catatan": "Order pukul 09:55 (14 Des) dan 09:54 (15 Des), jamnya konsisten"
+    },
+    {
+      "zona": "Pedurungan - Tlogosari",
+      "hari": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "mulai": 11,
+      "selesai": 12.5,
+      "skor": 3,
+      "catatan": "Dugaan awal: 1 order 14 Des pukul 11:21"
+    },
+    {
+      "zona": "Semarang Barat - Karangayu",
+      "hari": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "mulai": 12,
+      "selesai": 13.5,
+      "skor": 3,
+      "catatan": "Dugaan awal: 1 order 14 Des pukul 12:20"
+    },
+    {
+      "zona": "Mranggen - Kalitengah",
+      "hari": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "mulai": 13,
+      "selesai": 14.5,
+      "skor": 3,
+      "catatan": "Dugaan awal: 1 order 14 Des pukul 13:17"
+    },
+    {
+      "zona": "Pedurungan - Tlogosari",
+      "hari": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "mulai": 15.5,
+      "selesai": 17,
+      "skor": 3,
+      "catatan": "Dugaan awal: 1 order 14 Des pukul 16:03"
+    },
+    {
+      "zona": "Semarang Tengah - Gajah Mada",
+      "hari": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "mulai": 10,
+      "selesai": 11.5,
+      "skor": 3,
+      "catatan": "Dugaan awal: 1 order 15 Des pukul 10:16"
+    },
+    {
+      "zona": "Semarang Tengah - Gajah Mada",
+      "hari": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "mulai": 13.5,
+      "selesai": 15,
+      "skor": 3,
+      "catatan": "Dugaan awal: 1 order 17 Des pukul 14:09"
+    }
   ]
 }
