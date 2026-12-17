@@ -30,7 +30,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const p = url.searchParams;
-    const key = p.get('key') || request.headers.get('x-key');
+    const key = String(p.get('key') || request.headers.get('x-key') || '').trim();
 
     // Berkas PWA bersifat publik (tidak ada data atau kunci di dalamnya).
     if (request.method === 'GET') {
@@ -48,8 +48,12 @@ export default {
       return new Response(HALAMAN_BICARA, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
     }
 
-    if (!env.KUNCI || !samaAman(key, env.KUNCI)) {
-      return teks('Maaf ya, kuncinya belum cocok.', 401);
+    // Spasi atau baris baru di ujung (sering ikut saat copy-paste) diabaikan di kedua sisi.
+    if (!env.KUNCI || !samaAman(key, String(env.KUNCI).trim())) {
+      const r = teks('Maaf ya, kuncinya belum cocok.', 401);
+      // Petunjuk penyebab untuk panel Debug. Tidak membuka isi atau panjang kunci server.
+      r.headers.set('x-debug-error', !env.KUNCI ? 'KUNCI belum terpasang di server' : key ? `kunci tidak cocok (yang terkirim ${key.length} karakter)` : 'tidak ada kunci yang terkirim');
+      return r;
     }
 
     const path = url.pathname.replace(/\/+$/, '') || '/';
