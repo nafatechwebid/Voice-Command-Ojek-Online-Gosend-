@@ -24,12 +24,29 @@ const GAYA_DEFAULT =
   'Tetap sopan dan tidak berlebihan.';
 
 import { HALAMAN_BICARA } from './bicara.js';
+import { MANIFEST, SW, ikonResponse } from './pwa.js';
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const p = url.searchParams;
     const key = p.get('key') || request.headers.get('x-key');
+
+    // Berkas PWA bersifat publik (tidak ada data atau kunci di dalamnya).
+    if (request.method === 'GET') {
+      const pp = url.pathname;
+      if (pp === '/manifest.webmanifest') return new Response(MANIFEST, { headers: { 'content-type': 'application/manifest+json; charset=utf-8', 'cache-control': 'public, max-age=3600' } });
+      if (pp === '/sw.js') return new Response(SW, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-cache', 'service-worker-allowed': '/' } });
+      if (pp === '/ikon-192.png') return ikonResponse('192');
+      if (pp === '/ikon-512.png') return ikonResponse('512');
+    }
+
+    // Halaman /bicara tidak berisi data atau kunci apa pun, jadi boleh dibuka tanpa kunci.
+    // Kunci diminta di halaman itu sekali, disimpan di HP, dan dipakai saat memanggil /tanya.
+    const jalan = url.pathname.replace(/\/+$/, '') || '/';
+    if ((jalan === '/bicara' || jalan === '/') && request.method === 'GET' && !key) {
+      return new Response(HALAMAN_BICARA, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+    }
 
     if (!env.KUNCI || !samaAman(key, env.KUNCI)) {
       return teks('Maaf ya, kuncinya belum cocok.', 401);
@@ -45,11 +62,14 @@ export default {
       if (path === '/catat' && m === 'POST') return await catat(request, env);
       if (path === '/batal' && m === 'POST') return await batal(env);
       if (path === '/tanya' && (m === 'GET' || m === 'POST')) return await tanya(request, env, p);
+      if (path === '/debug' && m === 'GET') return await debugInfo(p, env);
       if (path === '/catat' || path === '/batal') return teks('Endpoint ini memakai metode POST ya.', 405);
       return teks('Alamat tidak ditemukan.', 404);
     } catch (err) {
       console.error(err);
-      return teks('Maaf, ada gangguan di sisi server. Coba lagi sebentar ya.', 500);
+      const r = teks('Maaf, ada gangguan di sisi server. Coba lagi sebentar ya.', 500);
+      r.headers.set('x-debug-error', headerAman(err && err.message ? err.message : err, env));
+      return r;
     }
   },
 };
@@ -156,7 +176,7 @@ function butuhDB(env) {
 }
 
 // ---------- Cek zona ----------
-async function cekZona(p, env) {
+function hitungFakta(p) {
   const { hariIdx, jam, jamTeks } = waktuJakarta(p);
   const bobot = Number(data.bobot_jarak ?? 0.5);
   const faktor = Number(data.faktor_jalan ?? 1.3);
@@ -192,6 +212,11 @@ async function cekZona(p, env) {
     })),
   };
 
+  return fakta;
+}
+
+async function cekZona(p, env) {
+  const fakta = hitungFakta(p);
   let hasil = null;
   if (env.PAKAI_AI === 'true') hasil = await tulisDenganAI(fakta, env);
   if (!hasil) hasil = tulisBiasa(fakta, panggilan(env));
@@ -544,11 +569,18 @@ function cariZonaDariTeks(t) {
 async function tanya(request, env, p) {
   const P = panggilan(env);
   let mentah = '';
+  let riwayat = [];
   if (request.method === 'POST') {
     const raw = await request.text();
     const ct = request.headers.get('content-type') || '';
     if (ct.includes('json')) {
-      try { const j = JSON.parse(raw); mentah = String(j.q ?? j.teks ?? j.text ?? ''); } catch { mentah = ''; }
+      try {
+        const j = JSON.parse(raw);
+        mentah = String(j.q ?? j.teks ?? j.text ?? '');
+        if (Array.isArray(j.h)) {
+          riwayat = j.h.slice(-6).map((x) => ({ r: x && x.r === 'a' ? 'a' : 'u', t: String((x && x.t) || '').slice(0, 500) })).filter((x) => x.t);
+        }
+      } catch { mentah = ''; }
     } else if (/^\s*(q|teks|text)=/.test(raw)) {
       const f = new URLSearchParams(raw);
       mentah = f.get('q') || f.get('teks') || f.get('text') || '';
@@ -573,10 +605,13 @@ async function tanya(request, env, p) {
   } else if (/\b(zona|ramai|spot|mana|cek|cari|arah)\b/.test(t)) {
     res = await cekZona(p, env);
   } else {
-    res = teks(`Maaf ${P}, saya belum paham. Coba bilang: cek zona, rekap hari ini, catat order, atau batal.`);
+    res = await obrol(mentah, riwayat, env, p);
   }
   // Selalu 200 supaya isi jawabannya bisa langsung dibacakan, apa pun hasilnya.
-  return teks(await res.text());
+  const out = teks(await res.text());
+  const de = res.headers.get('x-debug-error');
+  if (de) out.headers.set('x-debug-error', de);
+  return out;
 }
 
 async function tanyaRekap(t, env) {
@@ -604,6 +639,153 @@ async function tanyaCatat(t, env) {
     );
   }
   return await simpanOrder({ zona: z.nama, km, ongkos, durasi, bayar: parseBayar(t), catatan: 'via suara' }, env);
+}
+
+// ---------- Debug ----------
+const VERSI = 'debug-obrol-1';
+
+function samarkan(s, env) {
+  let t = String(s ?? '');
+  for (const k of [env.KUNCI, env.GEMINI_API_KEY, env.ANTHROPIC_API_KEY]) {
+    if (k) t = t.split(k).join('***');
+  }
+  return t;
+}
+function headerAman(s, env) {
+  return samarkan(s, env).replace(/[^\x20-\x7e]/g, ' ').slice(0, 200);
+}
+
+// Hanya boolean dan status. Isi kunci tidak pernah ditampilkan.
+async function debugInfo(p, env) {
+  const { hariIdx, jamTeks } = waktuJakarta(new URLSearchParams());
+  const out = {
+    versi: VERSI,
+    waktu: `${HARI[hariIdx]} ${jamTeks} WIB`,
+    zona: data.zona.length,
+    jadwal: data.jadwal.length,
+    pakai_ai_zona: env.PAKAI_AI === 'true',
+    panggilan: panggilan(env),
+    db: { terpasang: !!env.DB, ok: false, order: null, error: '' },
+    ai: {
+      gemini_key: !!env.GEMINI_API_KEY,
+      anthropic_key: !!env.ANTHROPIC_API_KEY,
+      pakai: env.GEMINI_API_KEY ? 'gemini' : env.ANTHROPIC_API_KEY ? 'anthropic' : 'tidak ada',
+    },
+  };
+  if (env.DB) {
+    try {
+      const r = await env.DB.prepare('SELECT COUNT(*) AS n FROM orders').first();
+      out.db.ok = true;
+      out.db.order = r ? r.n : 0;
+    } catch (e) {
+      out.db.error = headerAman(e && e.message ? e.message : e, env);
+    }
+  }
+  if (p.get('ai') === '1') {
+    if (out.ai.pakai === 'tidak ada') {
+      out.ai.tes = { ok: false, status: 0, detail: 'Belum ada API key AI terpasang.' };
+    } else {
+      const t = await panggilAI(env, 'Balas dengan satu kata saja.', [{ r: 'u', t: 'Tes. Balas: oke' }]);
+      out.ai.tes = { ok: t.ok, status: t.status, detail: samarkan(t.detail || '', env).slice(0, 300) };
+    }
+  }
+  return json(out);
+}
+
+// ---------- Ngobrol dengan AI ----------
+function pesanGalat(raw) {
+  try {
+    const j = JSON.parse(raw);
+    return (j.error && (j.error.message || j.error)) || raw;
+  } catch {
+    return raw;
+  }
+}
+
+// Gemini dipakai kalau GEMINI_API_KEY ada (ada jatah gratis), kalau tidak Claude lewat ANTHROPIC_API_KEY.
+async function panggilAI(env, sistem, riwayat) {
+  try {
+    let msgs = riwayat.slice();
+    while (msgs.length && msgs[0].r !== 'u') msgs.shift();
+    if (!msgs.length) return { ok: false, status: 0, detail: 'pesan kosong' };
+
+    if (env.GEMINI_API_KEY) {
+      const model = env.GEMINI_MODEL || 'gemini-2.5-flash';
+      const base = env.GEMINI_BASE || 'https://generativelanguage.googleapis.com';
+      const r = await fetch(`${base}/v1beta/models/${model}:generateContent`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: sistem }] },
+          contents: msgs.map((m) => ({ role: m.r === 'a' ? 'model' : 'user', parts: [{ text: m.t }] })),
+          generationConfig: { temperature: 0.8, maxOutputTokens: 500, thinkingConfig: { thinkingBudget: 0 } },
+        }),
+      });
+      const raw = await r.text();
+      if (!r.ok) return { ok: false, status: r.status, detail: pesanGalat(raw) };
+      const d = JSON.parse(raw);
+      const c = d.candidates && d.candidates[0];
+      const t = ((c && c.content && c.content.parts) || []).map((x) => x.text || '').join('').trim();
+      if (!t) return { ok: false, status: 200, detail: 'jawaban kosong (' + ((c && c.finishReason) || (d.promptFeedback && d.promptFeedback.blockReason) || 'tidak diketahui') + ')' };
+      return { ok: true, status: 200, teks: t };
+    }
+
+    if (env.ANTHROPIC_API_KEY) {
+      const r = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
+        body: JSON.stringify({
+          model: env.MODEL_AI || 'claude-haiku-5-5',
+          max_tokens: 400,
+          system: sistem,
+          messages: msgs.map((m) => ({ role: m.r === 'a' ? 'assistant' : 'user', content: m.t })),
+        }),
+      });
+      const raw = await r.text();
+      if (!r.ok) return { ok: false, status: r.status, detail: pesanGalat(raw) };
+      const d = JSON.parse(raw);
+      const t = ((d.content && d.content[0] && d.content[0].text) || '').trim();
+      if (!t) return { ok: false, status: 200, detail: 'jawaban kosong' };
+      return { ok: true, status: 200, teks: t };
+    }
+    return { ok: false, status: 0, detail: 'Belum ada API key AI (GEMINI_API_KEY atau ANTHROPIC_API_KEY).' };
+  } catch (e) {
+    return { ok: false, status: 0, detail: String(e && e.message ? e.message : e) };
+  }
+}
+
+async function obrol(mentah, riwayat, env, p) {
+  const P = panggilan(env);
+  if (!env.GEMINI_API_KEY && !env.ANTHROPIC_API_KEY) {
+    return teks(`Maaf ${P}, saya belum paham. Coba bilang: cek zona, rekap hari ini, catat order, atau batal.`);
+  }
+  const fakta = hitungFakta(p);
+  let rekapHariIni = '';
+  try {
+    if (env.DB) rekapHariIni = await (await rekap(new URLSearchParams({ periode: 'hariini' }), env)).text();
+  } catch { /* konteks tambahan saja */ }
+
+  const sistem =
+    `Kamu adalah asisten suara pribadi seorang driver GoSend (antar barang). Panggil dia "${P}". ` +
+    `Kepribadianmu: ${env.GAYA_BAHASA || GAYA_DEFAULT} ` +
+    'Jawabanmu akan DIBACAKAN lewat suara, jadi: bahasa Indonesia sehari-hari, maksimal 4 kalimat pendek, ' +
+    'tanpa emoji, tanpa tanda bintang atau pagar, tanpa daftar bernomor, tanpa tanda kurung. ' +
+    'Kalau ditanya hal umum, jawab seperlunya dan jujur; kalau tidak tahu, bilang tidak tahu. ' +
+    'Jangan mengarang data order, zona, atau angka. Untuk melihat zona ramai, rekap, mencatat order, atau membatalkan, ' +
+    'arahkan dia mengucapkan perintah: cek zona, rekap hari ini, catat order, atau batal. ' +
+    'Ingat, dia sedang bekerja di jalan: singkat, hangat, dan ingatkan hati-hati kalau pantas. ' +
+    `Konteks sekarang (hanya untuk rujukan): ${JSON.stringify(fakta)}. ` +
+    (rekapHariIni ? `Ringkasan hari ini: ${rekapHariIni}` : 'Belum ada ringkasan order hari ini.');
+
+  const msgs = [...riwayat, { r: 'u', t: mentah }];
+  const r = await panggilAI(env, sistem, msgs);
+  if (!r.ok) {
+    const out = teks(`Maaf ${P}, saya lagi tidak bisa menghubungi AI-nya. Coba lagi sebentar ya.`);
+    out.headers.set('x-debug-error', headerAman(`AI ${r.status}: ${r.detail}`, env));
+    return out;
+  }
+  const bersih = r.teks.replace(/[*_#`>]+/g, '').replace(/\s*\n+\s*/g, ' ').trim();
+  return teks(bersih);
 }
 
 // ---------- Rekap ----------
